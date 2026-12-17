@@ -1,7 +1,5 @@
-"""Screen-level smoke tests using only in-memory Riverpod providers.
-
-Firebase, network, device hardware and pump actions are not involved.
-"""
+// Screen-level smoke tests using only in-memory Riverpod providers.
+// Firebase, network, device hardware and pump actions are not involved.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
