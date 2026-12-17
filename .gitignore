@@ -40,3 +40,9 @@ android/build/
 venv
 ML model/dataset/
 ML model/venv/
+# Python test/coverage artifacts
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+__pycache__/
