@@ -17,8 +17,9 @@ except ModuleNotFoundError as exc:
     # Official tflite-runtime wheels are not available for Windows/Python 3.12.
     # TensorFlow exposes the same TFLite interpreter API for local development.
     try:
-        from tensorflow.lite import Interpreter
-    except ImportError as tensorflow_exc:
+        from tensorflow import lite
+        Interpreter = lite.Interpreter
+    except (ImportError, AttributeError) as tensorflow_exc:
         raise RuntimeError(
             "No TensorFlow Lite interpreter available. Install tflite-runtime "
             "on supported Linux systems, or tensorflow on Windows."
