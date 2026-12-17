@@ -75,7 +75,8 @@ void main() {
   testWidgets('IoT controls show pump OFF and latest sensor reading',
       (tester) async {
     await showControls(tester, _FakeIoTApi());
-    expect(find.text('Pump OFF'), findsOneWidget);
+    // Both the current-status chip and the OFF action use this label.
+    expect(find.text('Pump OFF'), findsWidgets);
     expect(find.text('Moisture: 42.0%'), findsOneWidget);
     expect(find.text('Emergency stop clear'), findsOneWidget);
   });
