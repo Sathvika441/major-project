@@ -90,13 +90,13 @@ void main() {
       label: 'Password',
       isPassword: true,
     )));
-    expect(tester.widget<TextFormField>(find.byType(TextFormField)).obscureText, isTrue);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).obscureText, isTrue);
     await tester.tap(find.byIcon(Icons.visibility_outlined));
     await tester.pump();
-    expect(tester.widget<TextFormField>(find.byType(TextFormField)).obscureText, isFalse);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).obscureText, isFalse);
     await tester.tap(find.byIcon(Icons.visibility_off_outlined));
     await tester.pump();
-    expect(tester.widget<TextFormField>(find.byType(TextFormField)).obscureText, isTrue);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).obscureText, isTrue);
   });
 
   testWidgets('disabled text field cannot be edited', (tester) async {
