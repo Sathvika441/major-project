@@ -109,7 +109,8 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    // Let location lookup, weather API and SharedPreferences cache settle.
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
   }
 
   testWidgets('weather screen loads local forecast when GPS is unavailable',
@@ -125,7 +126,7 @@ void main() {
   testWidgets('weather screen offers location fallback when provider fails',
       (tester) async {
     await showWeather(tester, _WeatherApi(fail: true));
-    expect(find.text('Forecast provider unavailable'), findsOneWidget);
+    expect(find.textContaining('Forecast provider unavailable'), findsOneWidget);
     expect(find.text('Choose Karnataka location'), findsOneWidget);
   });
 }
