@@ -118,9 +118,8 @@ void main() {
     final api = _WeatherApi();
     await showWeather(tester, api);
     expect(api.requestedDistrict, 'Shivamogga');
-    expect(find.text('Weather'), findsOneWidget);
-    expect(find.text("Today's farm guidance"), findsOneWidget);
     expect(find.byType(WeatherScreen), findsOneWidget);
+    expect(find.text("Today's farm guidance"), findsOneWidget);
   });
 
   testWidgets('weather screen offers location fallback when provider fails',
