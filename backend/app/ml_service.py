@@ -9,7 +9,20 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
-from tflite_runtime.interpreter import Interpreter
+try:
+    from tflite_runtime.interpreter import Interpreter
+except ModuleNotFoundError as exc:
+    if exc.name not in {"tflite_runtime", "tflite_runtime.interpreter"}:
+        raise
+    # Official tflite-runtime wheels are not available for Windows/Python 3.12.
+    # TensorFlow exposes the same TFLite interpreter API for local development.
+    try:
+        from tensorflow.lite import Interpreter
+    except ImportError as tensorflow_exc:
+        raise RuntimeError(
+            "No TensorFlow Lite interpreter available. Install tflite-runtime "
+            "on supported Linux systems, or tensorflow on Windows."
+        ) from tensorflow_exc
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
