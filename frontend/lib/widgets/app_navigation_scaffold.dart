@@ -86,7 +86,12 @@ class AppNavigationScaffold extends ConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final large = constraints.maxWidth >= 900;
+        // Browser resizing can transiently produce near-zero constraints.
+        // Do not lay out fixed-size navigation or page controls in that space.
+        if (constraints.maxWidth < 240 || constraints.maxHeight < 160) {
+          return const SizedBox.shrink();
+        }
+        final large = constraints.maxWidth >= 900 && constraints.maxHeight >= 640;
 
         if (large) {
           return Scaffold(
@@ -155,7 +160,14 @@ class AppNavigationScaffold extends ConsumerWidget {
               // On narrow phones / resized browser windows, page-specific
               // actions can consume the entire toolbar. Keep the overflow menu
               // available and show optional actions only when they can fit.
-              if (constraints.maxWidth >= 420) ...?actions,
+              if (constraints.maxWidth >= 420 && actions != null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.4),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: actions!),
+                  ),
+                ),
               PopupMenuButton<String>(
                 tooltip: 'More options',
                 onSelected: (value) async {

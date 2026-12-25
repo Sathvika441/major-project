@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,20 +17,53 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
   bool _loading = false;
   bool _acting = false;
   String? _error;
+  Timer? _poll;
+  bool _confirming = false;
+
+  bool get _live {
+    final reading = _status?['latest_reading'];
+    if (reading is! Map || _error != null) return false;
+    final time = DateTime.tryParse('${reading['received_at'] ?? reading['observed_at']}');
+    if (time == null) return false;
+    final age = DateTime.now().difference(time);
+    return !age.isNegative && age <= const Duration(minutes: 5);
+  }
+
+  Future<void> _confirmPump(bool on) async {
+    if (_confirming || _acting || (on && !_live)) return;
+    _confirming = true;
+    try {
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(on ? 'Start pump?' : 'Stop pump?'),
+        content: Text(on ? 'Request manual irrigation now?' : 'Switch to manual mode and stop irrigation?'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm'))],
+      ));
+      if (mounted && confirmed == true && (!on || _live)) {
+        await _control(mode: 'manual', pumpOn: on);
+      }
+    } finally { _confirming = false; }
+  }
+
+  @override
+  void dispose() { _poll?.cancel(); super.dispose(); }
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted && !_acting) { setState(() {}); _refresh(); }
+    });
   }
 
   Future<void> _refresh() async {
     if (_loading) return;
-    setState(() { _loading = true; _error = null; });
+    setState(() { _loading = true; });
     try {
       final result = await ref.read(backendApiProvider).getIoTStatus(widget.deviceId);
       if (!mounted) return;
-      setState(() { _status = result; _loading = false; });
+      setState(() { _status = result; _loading = false; _error = null; });
     } on BackendApiException catch (error) {
       if (!mounted) return;
       setState(() { _error = error.message; _loading = false; });
@@ -163,12 +197,16 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            _StatusChip(label: _live ? 'Live' : 'Stale / not connected', icon: Icons.sensors, warning: !_live),
             _StatusChip(label: 'Mode: ${mode.toUpperCase()}', icon: Icons.tune),
-            _StatusChip(label: pumpOn ? 'Pump ON' : 'Pump OFF', icon: pumpOn ? Icons.water : Icons.water_drop_outlined, warning: pumpOn),
+            _StatusChip(label: !_live ? 'Pump state unknown' : pumpOn ? 'Pump ON requested' : 'Pump OFF requested', icon: pumpOn ? Icons.water : Icons.water_drop_outlined, warning: pumpOn),
             _StatusChip(label: stopActive ? 'Emergency stop ACTIVE' : 'Emergency stop clear', icon: Icons.emergency, warning: stopActive),
-            _StatusChip(label: 'Moisture: $moistureText', icon: Icons.grass_outlined),
+            _StatusChip(label: '${_live ? 'Moisture' : 'Last moisture'}: $moistureText', icon: Icons.grass_outlined),
           ],
         ),
+        if (reading['received_at'] != null || reading['observed_at'] != null)
+          Text('Last reported: ${reading['received_at'] ?? reading['observed_at']}', style: theme.textTheme.bodySmall),
+        if (!_live) const Text('No fresh device report. Pump start is disabled.'),
         if (command['reason'] != null) ...[
           const SizedBox(height: 8),
           Text(command['reason'].toString(), style: theme.textTheme.bodySmall),
@@ -187,14 +225,14 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
             ),
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: _acting ? null : () => _control(mode: 'manual', pumpOn: false),
+              onPressed: _acting ? null : () => _confirmPump(false),
               child: const Text('Manual mode / OFF'),
             ),
             const SizedBox(height: 8),
             FilledButton.tonal(
-              onPressed: _acting || stopActive
+              onPressed: _acting || stopActive || !_live
                   ? null
-                  : () => _control(mode: 'manual', pumpOn: true),
+                  : () => _confirmPump(true),
               child: const Text('Request pump ON'),
             ),
             const SizedBox(height: 8),

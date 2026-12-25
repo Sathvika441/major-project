@@ -53,10 +53,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
     if (!mounted || !success) return;
 
-    if (ref.read(authControllerProvider).status ==
-        AuthStatus.otpVerificationPending) {
-      context.go('/otp-verification');
-    }
+    context.go('/farm-details');
   }
 
   @override

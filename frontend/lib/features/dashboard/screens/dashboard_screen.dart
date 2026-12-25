@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../models/device/device_model.dart';
 import '../../../models/farm/farm_model.dart';
@@ -401,6 +402,35 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+  Future<void> _captureMlImage() async {
+    if (_mlUploading) return;
+    try {
+      final photo = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.rear,
+        imageQuality: 85,
+        maxWidth: 2048,
+        maxHeight: 2048,
+      );
+      if (photo == null || !mounted) return;
+      final bytes = await photo.readAsBytes();
+      if (!mounted || _mlUploading) return;
+      if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+        setState(() => _mlError = 'Capture a valid image smaller than 10 MB.');
+        return;
+      }
+      setState(() {
+        _mlImage = PlatformFile(name: photo.name, size: bytes.length, bytes: bytes);
+        _mlResult = null;
+        _mlError = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _mlError = 'Unable to open camera. Check camera permission or use Upload image.');
+      }
+    }
+  }
+
   Future<void> _pickMlImage(BuildContext context) async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -435,7 +465,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final file = _mlImage;
     final bytes = file?.bytes;
     if (file == null || bytes == null || bytes.isEmpty) {
-      setState(() => _mlError = 'Please upload an image before predicting.');
+      setState(() => _mlError = 'Please upload or capture an image before predicting.');
       return;
     }
 
@@ -578,6 +608,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               const SizedBox(height: 12),
             ],
+            OutlinedButton.icon(
+              onPressed: _mlUploading ? null : _captureMlImage,
+              icon: const Icon(Icons.camera_alt_outlined),
+              label: const Text('Capture image'),
+            ),
+            const SizedBox(height: 8),
             if (!hasImage)
               FilledButton.icon(
                 onPressed: _mlUploading ? null : () => _pickMlImage(context),
@@ -1269,7 +1305,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               ),
                             ),
                           ),
-                          if (irrigationDecision != null) ...[
+                          if (irrigationDecision != null && agg.soilMoisture != null) ...[
                             Card(
                               child: ExpansionTile(
                                 leading: CircleAvatar(
@@ -1333,6 +1369,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                       spacing: 8,
                                       runSpacing: 8,
                                       children: irrigationDecision.factors
+                                          .take(3)
                                           .map(
                                             (factor) =>
                                                 Chip(label: Text(factor)),
@@ -2013,11 +2050,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         );
     final stale =
         latest != null &&
-        DateTime.now().difference(latest) > const Duration(minutes: 10);
+        DateTime.now().difference(latest) > const Duration(minutes: 5);
     final message = devices.isEmpty
         ? 'No sensor device is assigned to this farm.'
         : stale
-        ? 'Sensor readings are stale. Showing the last available values.'
+        ? 'Sensor readings are stale. Waiting for fresh values.'
         : hasOffline
         ? 'Some device data is offline or stale.'
         : 'Dashboard is synchronized with the selected farm.';
@@ -2174,8 +2211,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   _ReadingSummary _aggregate(List<DeviceModel> devices) {
     final readings = devices
+        .where((d) => d.connectionState == DeviceConnectionState.online)
         .map((d) => d.latestReading)
         .whereType<SensorReading>()
+        .where((r) => r.isValid && !DateTime.now().difference(r.timestamp).isNegative && DateTime.now().difference(r.timestamp) <= const Duration(minutes: 5))
         .toList();
     if (readings.isEmpty) return const _ReadingSummary();
     final soilValues = readings

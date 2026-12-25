@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -626,21 +627,35 @@ class _DiseaseDetectionDialogState
     return score > 1 ? score / 100 : score;
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickImage({bool camera = false}) async {
     if (_pickingImage || _predicting) return;
     setState(() {
       _pickingImage = true;
       _error = null;
     });
     try {
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        allowMultiple: false,
-        withData: true,
-      );
-      if (!mounted) return;
-      if (picked == null || picked.files.isEmpty) return;
-      final file = picked.files.single;
+      final PlatformFile file;
+      if (camera) {
+        final photo = await ImagePicker().pickImage(
+          source: ImageSource.camera,
+          preferredCameraDevice: CameraDevice.rear,
+          imageQuality: 85,
+          maxWidth: 2048,
+          maxHeight: 2048,
+        );
+        if (photo == null || !mounted) return;
+        final bytes = await photo.readAsBytes();
+        if (!mounted) return;
+        file = PlatformFile(name: photo.name, size: bytes.length, bytes: bytes);
+      } else {
+        final picked = await FilePicker.platform.pickFiles(
+          type: FileType.image,
+          allowMultiple: false,
+          withData: true,
+        );
+        if (!mounted || picked == null || picked.files.isEmpty) return;
+        file = picked.files.single;
+      }
       final extension = file.extension?.toLowerCase() ?? '';
       if (!['jpg', 'jpeg', 'png', 'webp'].contains(extension)) {
         setState(() {
@@ -672,7 +687,9 @@ class _DiseaseDetectionDialogState
     } catch (_) {
       if (!mounted) return;
       setState(
-        () => _error = 'Could not open the image picker. Please try again.',
+        () => _error = camera
+            ? 'Unable to open camera. Check camera permissions or use Upload image.'
+            : 'Could not open the image picker. Please try again.',
       );
     } finally {
       if (mounted) setState(() => _pickingImage = false);
@@ -683,7 +700,7 @@ class _DiseaseDetectionDialogState
     final file = _image;
     final bytes = file?.bytes;
     if (file == null || bytes == null || bytes.isEmpty) {
-      setState(() => _error = 'Please upload an image before predicting.');
+      setState(() => _error = 'Please upload or capture an image before predicting.');
       return;
     }
 
@@ -770,7 +787,7 @@ class _DiseaseDetectionDialogState
                   ),
                 )
               else
-                const Text('Upload a JPG, PNG or WEBP image to get started.'),
+                const Text('Capture a photo or upload a JPG, PNG or WEBP image to get started.'),
               if (_image != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -914,6 +931,13 @@ class _DiseaseDetectionDialogState
           child: const Text('Close'),
         ),
         OutlinedButton.icon(
+          onPressed: _predicting || _pickingImage
+              ? null
+              : () => _pickImage(camera: true),
+          icon: const Icon(Icons.camera_alt_outlined),
+          label: Text(_image == null ? 'Capture now' : 'Retake photo'),
+        ),
+        OutlinedButton.icon(
           onPressed: _predicting || _pickingImage ? null : _pickImage,
           icon: _pickingImage
               ? const SizedBox(
@@ -930,7 +954,7 @@ class _DiseaseDetectionDialogState
         ),
         if (_image != null && _result == null && _lowConfidence == null)
           FilledButton.icon(
-            onPressed: _predicting ? null : _predict,
+            onPressed: _predicting || _pickingImage ? null : _predict,
             icon: _predicting
                 ? const SizedBox(
                     width: 18,
@@ -961,7 +985,7 @@ class _DiseaseDetectionDialogState
         .map((e) => '- ${e.toString()}')
         .join('\n');
     return [
-      'ARECASMART — ARECANUT DISEASE ASSESSMENT',
+      'ARECASMART - ARECANUT DISEASE ASSESSMENT',
       'Prediction label: ${result['prediction'] ?? 'Unknown'}',
       'Timestamp (local display): ${timestamp.isEmpty ? 'Not supplied' : timestamp}',
       'Timestamp (UTC): ${result['predicted_at'] ?? 'Not supplied'}',
@@ -1018,14 +1042,14 @@ class _DiseaseDetectionDialogState
       pw.MultiPage(
         build: (pdfContext) => [
           pw.Text(
-            'ARECASMART — ARECANUT DISEASE ASSESSMENT',
+            'ARECASMART - ARECANUT DISEASE ASSESSMENT',
             style: pw.TextStyle(
               fontSize: 18,
               fontWeight: pw.FontWeight.bold,
             ),
           ),
           pw.SizedBox(height: 12),
-          ...report.split('\\n').map(
+          ...report.replaceAll('—', '-').replaceAll('–', '-').split('\n').map(
                 (line) => pw.Padding(
                   padding: const pw.EdgeInsets.only(bottom: 5),
                   child: pw.Text(

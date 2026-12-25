@@ -27,7 +27,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _village;
-  late final TextEditingController _otp;
   String _district = '';
   String _taluk = '';
   String _villageCode = '';
@@ -37,7 +36,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   bool _saving = false;
   List<FarmModel> _farms = [];
   final Map<String, List<PlotModel>> _farmPlots = {};
-  String? _pendingPhone;
 
   String _initialName = '';
   String _initialPhone = '';
@@ -54,7 +52,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     _name = TextEditingController();
     _phone = TextEditingController();
     _village = TextEditingController();
-    _otp = TextEditingController();
     _loadExisting();
   }
 
@@ -63,7 +60,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     _name.dispose();
     _phone.dispose();
     _village.dispose();
-    _otp.dispose();
     super.dispose();
   }
 
@@ -139,68 +135,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
         _notifications != _initialNotifications;
   }
 
-  Future<void> _requestPhoneOtp() async {
-    final phone = _phone.text.trim();
-    final error = AuthValidators.validatePhone(phone);
-    if (error != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error)));
-      return;
-    }
-
-    final code = await ref
-        .read(authControllerProvider.notifier)
-        .sendPhoneChangeOtp(phone);
-    if (!mounted || code == null) return;
-
-    setState(() => _pendingPhone = phone);
-    _otp.clear();
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Verify new phone'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Enter the 6-digit code sent to $phone.'),
-            const SizedBox(height: 8),
-            Text('[QA] Mock OTP: $code', style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _otp,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 6,
-              decoration: const InputDecoration(labelText: 'OTP'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final verified = await ref
-                  .read(authControllerProvider.notifier)
-                  .verifyPhoneChangeOtp(phone, _otp.text.trim());
-              if (dialogContext.mounted) Navigator.pop(dialogContext, verified);
-            },
-            child: const Text('Verify'),
-          ),
-        ],
-      ),
-    );
-
-    if (ok == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('New phone number verified.')),
-      );
-    }
-  }
-
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final user = ref.read(authControllerProvider).user;
@@ -216,20 +150,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
 
     final original = await ref.read(profileRepositoryProvider).load(user.uid);
     final newPhone = _phone.text.trim();
-    final oldPhone = (original?.phone ?? user.phone).trim();
-    if (newPhone != oldPhone) {
-      if (_pendingPhone != newPhone ||
-          !ref.read(authControllerProvider).user!.isPhoneVerified) {
-        await _requestPhoneOtp();
-        final refreshed = ref.read(authControllerProvider).user;
-        if (!mounted ||
-            refreshed == null ||
-            refreshed.phone.trim() != newPhone ||
-            !refreshed.isPhoneVerified) {
-          return;
-        }
-      }
-    }
+    if (!mounted) return;
 
     setState(() => _saving = true);
     final profile = FarmProfileModel(
@@ -259,6 +180,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     );
 
     try {
+      await ref.read(authControllerProvider.notifier).updateContactPhone(newPhone);
       await ref.read(profileRepositoryProvider).save(profile);
       if (!mounted) return;
       setState(() {

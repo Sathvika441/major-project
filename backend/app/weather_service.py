@@ -79,31 +79,48 @@ class OpenMeteoWeatherService:
     def _resolve_location(self,*,state,district,taluk,village,location=""):
         attempts=[("village",village),("taluk",taluk),("district",district)]
         if location.strip(): attempts.insert(0,("location",location))
+        # GeoNames may use alternative spellings for administrative areas.
+        aliases={"bagalkote": ["Bagalkot"], "bagalkot": ["Bagalkote"]}
+        last_error = None
         for level,name in attempts:
             if not name.strip(): continue
-            results=self._geocode(name=name,state=state)
-            ranked=sorted(results,key=lambda x:self._location_score(x,name,district,taluk),reverse=True)
-            if not ranked: continue
-            best=ranked[0]; score=self._location_score(best,name,district,taluk)
-            minimum=150 if level in {"village","taluk","location"} else 130
-            if score<minimum: continue
-            return {"name":best.get("name",name),"latitude":float(best["latitude"]),"longitude":float(best["longitude"]),"timezone":best.get("timezone"),"resolved_level":level,"match_score":score}
-        raise WeatherServiceError(f"Could not resolve location. Village='{village}', Taluk='{taluk}', District='{district}'.")
+            for candidate in [name, *aliases.get(name.strip().lower(), [])]:
+                try:
+                    results=self._geocode(name=candidate,state=state)
+                except WeatherServiceError as exc:
+                    last_error = exc
+                    continue
+                # Never fall back to a similarly named place outside the state.
+                results=[item for item in results
+                         if str(item.get("admin1","")).strip().casefold() == state.strip().casefold()
+                         and item.get("latitude") is not None
+                         and item.get("longitude") is not None]
+                ranked=sorted(results,key=lambda x:self._location_score(x,candidate,district,taluk),reverse=True)
+                if not ranked: continue
+                best=ranked[0]; score=self._location_score(best,candidate,district,taluk)
+                minimum=150 if level in {"village","taluk","location"} else 130
+                if score<minimum: continue
+                return {"name":best.get("name",candidate),"latitude":float(best["latitude"]),"longitude":float(best["longitude"]),"timezone":best.get("timezone"),"resolved_level":level,"match_score":score}
+        raise WeatherServiceError(f"Could not resolve location. Village='{village}', Taluk='{taluk}', District='{district}'.") from last_error
 
     def _geocode(self,*,name,state):
-        query=urlencode({"name":f"{name.strip()}, {state.strip()}","count":20,"language":"en","format":"json","countryCode":"IN"})
+        # Open-Meteo searches place names, not comma-separated addresses.
+        query=urlencode({"name":name.strip(),"count":20,"language":"en","format":"json","countryCode":"IN"})
         payload=self._get_json(f"{GEOCODING_URL}?{query}")
         return payload.get("results",[]) if isinstance(payload,dict) else []
 
     @staticmethod
     def _location_score(item,requested_name,district,taluk):
-        score=0; requested=requested_name.strip().lower(); name=str(item.get("name","")).strip().lower()
-        admins={str(item.get(k,"")).strip().lower() for k in ("admin2","admin3","admin4")}
+        def normalize(value):
+            value = str(value or "").strip().casefold()
+            return {"bagalkote": "bagalkot"}.get(value, value)
+        score=0; requested=normalize(requested_name); name=normalize(item.get("name"))
+        admins={normalize(item.get(k)) for k in ("admin2","admin3","admin4")} - {""}
         if name==requested: score+=120
         elif name.startswith(requested): score+=50
         if str(item.get("admin1","")).strip().lower() in {"karnataka","ka"}: score+=50
-        if district.strip().lower() in admins: score+=50
-        if taluk.strip().lower() in admins: score+=30
+        if normalize(district) in admins: score+=50
+        if normalize(taluk) in admins: score+=30
         code=str(item.get("feature_code","")).upper()
         if code.startswith("PPL") or code.startswith("ADM"): score+=10
         return score

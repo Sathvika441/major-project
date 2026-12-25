@@ -8,7 +8,6 @@ import '../features/auth/controllers/auth_state.dart';
 import '../features/auth/screens/email_verification_screen.dart';
 import '../features/auth/screens/forgot_password_screen.dart';
 import '../features/auth/screens/login_screen.dart';
-import '../features/auth/screens/otp_verification_screen.dart';
 import '../features/auth/screens/permission_setup_screen.dart';
 import '../features/auth/screens/signup_screen.dart';
 import '../features/auth/screens/splash_screen.dart';
@@ -68,7 +67,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/otp-verification',
-        builder: (context, state) => const OtpVerificationScreen(),
+        redirect: (context, state) => '/login',
       ),
       GoRoute(
         path: '/permission-setup',
@@ -127,9 +126,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             : '/login?prompt=Sign%20in%20to%20save%20your%20farm';
       }
 
-      if (authState.status == AuthStatus.otpVerificationPending) {
-        return location == '/otp-verification' ? null : '/otp-verification';
-      }
 
       if (authState.status != AuthStatus.authenticated) return null;
 
