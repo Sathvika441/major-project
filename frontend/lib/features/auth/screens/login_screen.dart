@@ -43,10 +43,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     if (!mounted || !success) return;
 
-    if (ref.read(authControllerProvider).status ==
-        AuthStatus.otpVerificationPending) {
-      context.go('/otp-verification');
-    }
+    context.go('/');
   }
 
   Future<void> _submitGoogleLogin() async {
@@ -58,10 +55,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     if (!mounted || !success) return;
 
-    if (ref.read(authControllerProvider).status ==
-        AuthStatus.otpVerificationPending) {
-      context.go('/otp-verification');
-    }
+    context.go('/');
   }
 
   @override
