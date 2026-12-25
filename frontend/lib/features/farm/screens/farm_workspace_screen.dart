@@ -7,6 +7,7 @@ import '../../../models/weather/weather_model.dart';
 import '../../../repositories/farm/farm_repository.dart';
 import '../../../services/backend/backend_api.dart';
 import '../../../widgets/app_navigation_scaffold.dart';
+import '../../weather/widgets/farm_guidance.dart';
 import 'farm_details_screen.dart';
 
 class FarmWorkspaceScreen extends ConsumerStatefulWidget {
@@ -233,6 +234,7 @@ class _FarmWorkspaceScreenState extends ConsumerState<FarmWorkspaceScreen> {
                 ),
               ),
             ),
+            if (weather != null) FarmGuidance(weather: weather!),
             const SizedBox(height: 16),
             Card(
               child: Padding(
