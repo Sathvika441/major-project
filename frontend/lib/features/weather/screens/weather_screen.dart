@@ -6,6 +6,7 @@ import '../../../services/backend/weather_cache_service.dart';
 import '../../../core/services/device_location_service.dart';
 import '../../../models/weather/weather_model.dart';
 import '../../weather/widgets/manual_location_picker.dart';
+import '../widgets/farm_guidance.dart';
 import '../../../widgets/app_navigation_scaffold.dart';
 
 class WeatherScreen extends ConsumerStatefulWidget {
@@ -209,8 +210,7 @@ class _WeatherScreenState extends ConsumerState<WeatherScreen> {
                 ),
               ),
             if (weather != null) ...[
-              _section(context, "Today's farm guidance"),
-              _guidance(context, weather),
+              FarmGuidance(weather: weather),
               _section(context, 'Hourly forecast'),
               _hourly(context, weather),
               _section(context, '7-day forecast'),
@@ -435,42 +435,6 @@ class _WeatherScreenState extends ConsumerState<WeatherScreen> {
         style: Theme.of(context).textTheme.titleLarge
             ?.copyWith(fontWeight: FontWeight.w800),
       ),
-    );
-  }
-
-  Widget _guidance(BuildContext context, WeatherData weather) {
-    final rows = [
-      ['Spraying', weather.guidance.spraying],
-      ['Drying produce', weather.guidance.drying],
-      ['Harvest and transport', weather.guidance.transport],
-      ['Irrigation', weather.guidance.irrigation],
-    ];
-    return Card(
-      child: Column(
-        children: rows
-            .map(
-              (row) => ListTile(
-                title: Text(row[0]),
-                trailing: _status(context, row[1]),
-              ),
-            )
-            .toList(),
-      ),
-    );
-  }
-
-  Widget _status(BuildContext context, String value) {
-    final scheme = Theme.of(context).colorScheme;
-    const good = {'Suitable', 'Not required', 'Check soil', 'Until afternoon'};
-    const avoid = {'Avoid', 'Not suitable'};
-    final color = avoid.contains(value)
-        ? scheme.error
-        : good.contains(value)
-        ? scheme.primary
-        : scheme.tertiary;
-    return Text(
-      value,
-      style: TextStyle(color: color, fontWeight: FontWeight.w700),
     );
   }
 
