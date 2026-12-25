@@ -30,23 +30,18 @@ final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
 
 class AuthController extends StateNotifier<AuthState> {
   final AuthRepository _repository;
-  final OtpService _otpService;
   final LocalStorageService _storage;
   final FarmRepository _farmRepository;
 
   AuthController(
     this._repository,
-    this._otpService,
+    OtpService unusedOtpService,
     this._storage,
     this._farmRepository,
   ) : super(AuthState.initial()) {
     checkSession();
   }
 
-  String _otpKeyForUser(UserModel user) {
-    final phone = user.phone.trim();
-    return phone.isNotEmpty ? phone : 'mock:${user.uid}';
-  }
 
   Future<void> _migrateLegacyOnboarding(String uid) async {
     if (!_storage.hasCompletedOnboarding() || _storage.hasPhaseBMigrated()) {
@@ -195,114 +190,14 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<String?> sendLoginOtp({String? overridePhone}) async {
-    final phone =
-        overridePhone ??
-        state.pendingOtpPhone ??
-        (state.user == null ? '' : _otpKeyForUser(state.user!));
-    if (phone.isEmpty) {
-      state = state.copyWith(errorMessage: 'No account available for OTP.');
-      return null;
-    }
-    try {
-      final code = await _otpService.generateOtp(phone);
-      state = state.copyWith(
-        successMessage: 'OTP sent to $phone.',
-        errorMessage: null,
-      );
-      return code;
-    } on OtpFailure catch (f) {
-      state = state.copyWith(errorMessage: f.message, successMessage: null);
-      return null;
-    }
-  }
-
-  Future<bool> verifyOtpAndLogin(String code, {String? overridePhone}) async {
-    final phone =
-        overridePhone ??
-        state.pendingOtpPhone ??
-        (state.user == null ? '' : _otpKeyForUser(state.user!));
-    final user = state.user;
-    if (user == null) {
-      state = AuthState.error('No active session. Please log in again.');
-      return false;
-    }
-    try {
-      await _otpService.verifyOtp(phone, code);
-      await _storage.setOtpVerified(true);
-      final updated = user.copyWith(isPhoneVerified: true);
-      await _repository.updateCurrentUser(updated);
-      await _migrateLegacyOnboarding(updated.uid);
-      await _syncOnboardingStateFromFirestore(updated.uid);
-      state = AuthState.authenticated(updated);
-      return true;
-    } on OtpFailure catch (f) {
-      state = state.copyWith(errorMessage: f.message, successMessage: null);
-      return false;
-    } on Failure catch (f) {
-      state = state.copyWith(errorMessage: f.message, successMessage: null);
-      return false;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'OTP verification failed: $e');
-      return false;
-    }
-  }
-
-  Future<String?> sendPhoneChangeOtp(String newPhone) async {
-    try {
-      return await _otpService.generateOtp(newPhone.trim());
-    } on OtpFailure catch (f) {
-      state = state.copyWith(errorMessage: f.message, successMessage: null);
-      return null;
-    }
-  }
-
-  Future<bool> verifyPhoneChangeOtp(String newPhone, String code) async {
-    try {
-      await _otpService.verifyOtp(newPhone.trim(), code);
-      final current = state.user;
-      if (current == null) return false;
-      final updated = current.copyWith(
-        phone: newPhone.trim(),
-        isPhoneVerified: true,
-        clearPhoneOtp: true,
-        updatedAt: DateTime.now(),
-      );
-      await _repository.updateCurrentUser(updated);
-      state = AuthState.authenticated(updated);
-      return true;
-    } on OtpFailure catch (f) {
-      state = state.copyWith(errorMessage: f.message, successMessage: null);
-      return false;
-    } on Failure catch (f) {
-      state = state.copyWith(errorMessage: f.message, successMessage: null);
-      return false;
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Phone change OTP failed: $e');
-      return false;
-    }
-  }
-
-  Duration? canResendOtp() {
-    final phone =
-        state.pendingOtpPhone ??
-        (state.user == null ? '' : _otpKeyForUser(state.user!));
-    return phone.isEmpty ? null : _otpService.canResend(phone);
-  }
-
-  bool isOtpLocked() {
-    final phone =
-        state.pendingOtpPhone ??
-        (state.user == null ? '' : _otpKeyForUser(state.user!));
-    return phone.isNotEmpty && _otpService.isLocked(phone);
-  }
-
-  Duration? remainingLockout() {
-    final phone =
-        state.pendingOtpPhone ??
-        (state.user == null ? '' : _otpKeyForUser(state.user!));
-    return phone.isEmpty ? null : _otpService.remainingLockout(phone);
-  }
+  // Legacy callers cannot generate or verify OTPs after feature removal.
+  Future<String?> sendLoginOtp({String? overridePhone}) async => null;
+  Future<bool> verifyOtpAndLogin(String code, {String? overridePhone}) async => false;
+  Future<String?> sendPhoneChangeOtp(String newPhone) async => null;
+  Future<bool> verifyPhoneChangeOtp(String newPhone, String code) async => false;
+  Duration? canResendOtp() => null;
+  bool isOtpLocked() => false;
+  Duration? remainingLockout() => null;
 
   Future<void> updateContactPhone(String phone) async {
     final current = state.user;
