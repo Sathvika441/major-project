@@ -1269,7 +1269,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               ),
                             ),
                           ),
-                          if (irrigationDecision != null) ...[
+                          if (irrigationDecision != null && agg.soilMoisture != null) ...[
                             Card(
                               child: ExpansionTile(
                                 leading: CircleAvatar(
@@ -1333,6 +1333,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                       spacing: 8,
                                       runSpacing: 8,
                                       children: irrigationDecision.factors
+                                          .take(3)
                                           .map(
                                             (factor) =>
                                                 Chip(label: Text(factor)),
@@ -2013,11 +2014,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         );
     final stale =
         latest != null &&
-        DateTime.now().difference(latest) > const Duration(minutes: 10);
+        DateTime.now().difference(latest) > const Duration(minutes: 5);
     final message = devices.isEmpty
         ? 'No sensor device is assigned to this farm.'
         : stale
-        ? 'Sensor readings are stale. Showing the last available values.'
+        ? 'Sensor readings are stale. Waiting for fresh values.'
         : hasOffline
         ? 'Some device data is offline or stale.'
         : 'Dashboard is synchronized with the selected farm.';
@@ -2174,8 +2175,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   _ReadingSummary _aggregate(List<DeviceModel> devices) {
     final readings = devices
+        .where((d) => d.connectionState == DeviceConnectionState.online)
         .map((d) => d.latestReading)
         .whereType<SensorReading>()
+        .where((r) => r.isValid && !DateTime.now().difference(r.timestamp).isNegative && DateTime.now().difference(r.timestamp) <= const Duration(minutes: 5))
         .toList();
     if (readings.isEmpty) return const _ReadingSummary();
     final soilValues = readings
