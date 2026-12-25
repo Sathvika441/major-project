@@ -985,7 +985,7 @@ class _DiseaseDetectionDialogState
         .map((e) => '- ${e.toString()}')
         .join('\n');
     return [
-      'ARECASMART — ARECANUT DISEASE ASSESSMENT',
+      'ARECASMART - ARECANUT DISEASE ASSESSMENT',
       'Prediction label: ${result['prediction'] ?? 'Unknown'}',
       'Timestamp (local display): ${timestamp.isEmpty ? 'Not supplied' : timestamp}',
       'Timestamp (UTC): ${result['predicted_at'] ?? 'Not supplied'}',
@@ -1042,14 +1042,14 @@ class _DiseaseDetectionDialogState
       pw.MultiPage(
         build: (pdfContext) => [
           pw.Text(
-            'ARECASMART — ARECANUT DISEASE ASSESSMENT',
+            'ARECASMART - ARECANUT DISEASE ASSESSMENT',
             style: pw.TextStyle(
               fontSize: 18,
               fontWeight: pw.FontWeight.bold,
             ),
           ),
           pw.SizedBox(height: 12),
-          ...report.split('\\n').map(
+          ...report.replaceAll('—', '-').replaceAll('–', '-').split('\n').map(
                 (line) => pw.Padding(
                   padding: const pw.EdgeInsets.only(bottom: 5),
                   child: pw.Text(
