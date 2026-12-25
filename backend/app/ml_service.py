@@ -9,7 +9,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
-from tflite_runtime.interpreter import Interpreter
+try:
+    from tflite_runtime.interpreter import Interpreter
+except ModuleNotFoundError:
+    import tensorflow as tf
+
+    Interpreter = tf.lite.Interpreter
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
