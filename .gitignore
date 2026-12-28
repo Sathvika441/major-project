@@ -43,3 +43,7 @@ ML model/venv/
 
 
 **/secrets.h
+
+# Local test coverage artifacts
+**/.coverage
+**/coverage/

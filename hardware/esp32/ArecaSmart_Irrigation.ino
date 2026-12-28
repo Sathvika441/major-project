@@ -14,6 +14,8 @@
 #include <cstring>
 #include "secrets.h"
 
+// Physical device ID must match the registration in Flutter.
+const char* DEVICE_ID = "ARECA_SENSOR_001";
 
 // Farm association is resolved by the registered device in Firestore.
 
