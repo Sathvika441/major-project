@@ -13,6 +13,45 @@
 #include <ArduinoJson.h>
 #include <cstring>
 #include "secrets.h"
+#include <cmath>
+
+// Optional hardware: enable only after wiring and calibration in secrets.h.
+#ifndef ARECA_ENABLE_DHT22
+#define ARECA_ENABLE_DHT22 0
+#endif
+#ifndef ARECA_ENABLE_RAIN_GAUGE
+#define ARECA_ENABLE_RAIN_GAUGE 0
+#endif
+#if ARECA_ENABLE_DHT22
+#include <DHT.h>
+#ifndef ARECA_DHT_PIN
+#define ARECA_DHT_PIN 27
+#endif
+DHT dht(ARECA_DHT_PIN, DHT22);
+#endif
+#if ARECA_ENABLE_RAIN_GAUGE
+#ifndef ARECA_RAIN_PIN
+#define ARECA_RAIN_PIN 26
+#endif
+#ifndef ARECA_RAIN_MM_PER_TIP
+#error "Set ARECA_RAIN_MM_PER_TIP to the calibrated gauge specification"
+#endif
+static_assert(ARECA_RAIN_MM_PER_TIP > 0, "Rain gauge calibration must be positive");
+portMUX_TYPE rainMux = portMUX_INITIALIZER_UNLOCKED;
+volatile uint32_t rainTips = 0;
+volatile uint32_t lastRainTipMs = 0;
+void IRAM_ATTR countRainTip() {
+  const uint32_t now = millis();
+  portENTER_CRITICAL_ISR(&rainMux);
+  if (rainTips == 0 || now - lastRainTipMs >= 50) {
+    ++rainTips;
+    lastRainTipMs = now;
+  }
+  portEXIT_CRITICAL_ISR(&rainMux);
+}
+#endif
+float latestTemperature = NAN;
+float latestHumidity = NAN;
 
 // Physical device ID must match the registration in Flutter.
 const char* DEVICE_ID = "ARECA_SENSOR_001";
@@ -84,6 +123,12 @@ void readSensor() {
   latestMoisturePercent = readMoisturePercent(latestRawMoisture);
   Serial.printf("Soil ADC: %d | Estimated moisture: %d%%\n",
                 latestRawMoisture, latestMoisturePercent);
+#if ARECA_ENABLE_DHT22
+  latestTemperature = dht.readTemperature();
+  latestHumidity = dht.readHumidity();
+  Serial.printf("Temperature: %.1f C | Humidity: %.1f %%\n",
+                latestTemperature, latestHumidity);
+#endif
 }
 
 bool addCommonHeaders(HTTPClient& http) {
@@ -150,6 +195,19 @@ void uploadReadings() {
   doc["control_mode"] = (controlMode == MODE_AUTO) ? "auto" : "manual";
   doc["sensor_valid"] = latestMoisturePercent >= 0 && latestRawMoisture >= 100;
   doc["timestamp_ms"] = millis();
+  if (isfinite(latestTemperature) && latestTemperature >= -50 && latestTemperature <= 70)
+    doc["temperature_c"] = latestTemperature;
+  if (isfinite(latestHumidity) && latestHumidity >= 0 && latestHumidity <= 100)
+    doc["humidity_percent"] = latestHumidity;
+#if ARECA_ENABLE_RAIN_GAUGE
+  // Total measured rain since ESP32 boot, not a weather forecast or rain-plate percentage.
+  portENTER_CRITICAL(&rainMux);
+  const uint32_t tips = rainTips;
+  portEXIT_CRITICAL(&rainMux);
+  const double rainMm = tips * static_cast<double>(ARECA_RAIN_MM_PER_TIP);
+  if (rainMm <= 2000) doc["rainfall_mm"] = rainMm;
+  Serial.printf("Rain since boot: %.2f mm\n", rainMm);
+#endif
 
   String payload;
   serializeJson(doc, payload);
@@ -244,6 +302,13 @@ void setup() {
 
   analogReadResolution(12);
   pinMode(SOIL_MOISTURE_PIN, INPUT);
+#if ARECA_ENABLE_DHT22
+  dht.begin();
+#endif
+#if ARECA_ENABLE_RAIN_GAUGE
+  pinMode(ARECA_RAIN_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(ARECA_RAIN_PIN), countRainTip, FALLING);
+#endif
 
   Serial.println("\nArecaSmart ESP32 irrigation firmware starting.");
   Serial.println("Network integration requires supervised bench testing.");
