@@ -9,12 +9,12 @@ import '../../../widgets/app_navigation_scaffold.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../farm/screens/farm_management_screen.dart';
 
-final devicesProvider = FutureProvider.autoDispose<List<DeviceModel>>((
+final devicesProvider = StreamProvider.autoDispose<List<DeviceModel>>((
   ref,
-) async {
+) {
   final uid = ref.watch(authControllerProvider).user?.uid;
-  if (uid == null) return [];
-  return ref.watch(deviceRepositoryProvider).getDevices(uid);
+  if (uid == null) return Stream.value(<DeviceModel>[]);
+  return ref.watch(deviceRepositoryProvider).watchDevices(uid);
 });
 
 class DeviceManagementScreen extends ConsumerWidget {
@@ -94,7 +94,7 @@ class DeviceManagementScreen extends ConsumerWidget {
                           const SizedBox(width: 10),
                           const Expanded(
                             child: Text(
-                              'Hardware-ready setup: register the sensor ID and assign it to a farm now. A registered device stays “Not connected” until valid telemetry arrives. No live readings are fabricated and this page will not operate a pump without a compatible controller integration.',
+                              'Register the ESP32 device ID and assign it to a farm. Live readings appear when the connected ESP32 sends telemetry. Pump requests are processed by the backend and remain subject to safety limits.',
                             ),
                           ),
                         ],
@@ -368,7 +368,7 @@ class _DeviceCard extends StatelessWidget {
   final DeviceModel device;
   final String farmName;
 
-  const _DeviceCard({required this.device, required this.farmName});
+  const _DeviceCard({super.key, required this.device, required this.farmName});
 
   @override
   Widget build(BuildContext context) {
