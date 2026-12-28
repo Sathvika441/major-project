@@ -107,10 +107,6 @@ The `/health` response reports `firestore_iot` and `iot` independently. `firesto
 
 No credentials are committed. The app's Firebase ID token and the ESP32 device token remain separate. Backend commands/settings are still in-memory; do not use this prototype for unattended irrigation.
 
-## Optional temperature, humidity and rainfall telemetry
+## Device card weather
 
-The reference sketch supports an optional DHT22 (GPIO27 by default) and a calibrated dry-contact tipping-bucket rain gauge (GPIO26 by default). These are example hardware choices, not confirmation of the installed sensors. Install the Adafruit DHT sensor library and Adafruit Unified Sensor in Arduino IDE if enabling DHT22. Use a 3.3 V-compatible DHT22 circuit with common ground and a suitable data pull-up to 3.3 V. Use only an isolated dry contact between the rain GPIO and ground; never apply external voltage to the GPIO. Disconnect pump power for bench testing.
-
-Copy the optional defines from secrets.example.h into your existing local secrets.h. Set ARECA_ENABLE_DHT22 and/or ARECA_ENABLE_RAIN_GAUGE to 1 only for installed hardware. Set ARECA_RAIN_MM_PER_TIP to the actual gauge calibration before enabling rain. A resistive wetness plate does not measure rainfall in mm and must not be substituted for a tipping-bucket gauge. Both options default off for compatibility with soil-only builds.
-
-The firmware sends temperature_c, humidity_percent and rainfall_mm using the existing backend schema; Firestore and Flutter already map these values. Rainfall is cumulative since ESP32 boot (resets on reboot), not daily rainfall or the sum of history samples. A disconnected dry-contact gauge cannot be distinguished from no rain by this sketch. Invalid DHT values and unavailable sensors are omitted rather than fabricated; the UI continues to show a dash. Rain values above the backend limit (2000 mm) are omitted. Verify the serial output and HTTP 200, then check the device card after a new reading. These changes do not alter pump control logic and require hardware compilation and supervised testing.
+Flutter fetches current temperature, relative humidity and current precipitation in mm from the existing farm weather API using the device registration's farm. Weather values are separate from ESP32 telemetry, refresh every 15 minutes while displayed, and remain unavailable if the farm location or API is unavailable. Soil moisture and pump control continue to use ESP32 telemetry. No additional sensors are required.
