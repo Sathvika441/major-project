@@ -474,7 +474,7 @@ class _DeviceCard extends ConsumerWidget {
               ),
             const SizedBox(height: 10),
             if (reading == null)
-              _NoReading()
+              _NoReading(),
             Wrap(
                 spacing: 8,
                 runSpacing: 8,
