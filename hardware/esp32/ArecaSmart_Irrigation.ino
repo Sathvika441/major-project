@@ -12,18 +12,9 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <cstring>
+#include "secrets.h"
 
-// ---------- USER CONFIGURATION ----------
-const char* WIFI_SSID     = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
-// Set this to the computer's current LAN IPv4 address, e.g.:
-// const char* API_BASE_URL = "http://192.168.29.24:8000";
-const char* API_BASE_URL = "http://YOUR_COMPUTER_LAN_IP:8000";
-
-// Must match ARECASMART_IOT_API_TOKEN configured on the backend.
-const char* DEVICE_TOKEN = "REPLACE_WITH_DEVICE_TOKEN";
-const char* DEVICE_ID = "ARECA_SENSOR_001";
 // Farm association is resolved by the registered device in Firestore.
 
 const int SOIL_MOISTURE_PIN = 34;  // ESP32 ADC input-only pin
