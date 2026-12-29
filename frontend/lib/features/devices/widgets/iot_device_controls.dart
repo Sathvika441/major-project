@@ -22,11 +22,11 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
 
   bool get _live {
     final reading = _status?['latest_reading'];
-    if (reading is! Map || _error != null) return false;
+    if (reading is! Map || _error != null || reading['sensor_valid'] != true) return false;
     final time = DateTime.tryParse('${reading['received_at'] ?? reading['observed_at']}');
     if (time == null) return false;
     final age = DateTime.now().difference(time);
-    return !age.isNegative && age <= const Duration(minutes: 5);
+    return !age.isNegative && age <= const Duration(seconds: 60);
   }
 
   Future<void> _confirmPump(bool on) async {
@@ -169,6 +169,7 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
     final mode = command['mode']?.toString() ?? 'unknown';
     final pumpOn = command['pump_on'] == true;
     final stopActive = command['emergency_stop'] == true;
+    final reportedPump = reading['pump_on'];
     final moisture = reading['soil_moisture_percent'];
     final moistureText = moisture is num ? '${moisture.toStringAsFixed(1)}%' : '—';
 
@@ -200,6 +201,7 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
             _StatusChip(label: _live ? 'Live' : 'Stale / not connected', icon: Icons.sensors, warning: !_live),
             _StatusChip(label: 'Mode: ${mode.toUpperCase()}', icon: Icons.tune),
             _StatusChip(label: !_live ? 'Pump state unknown' : pumpOn ? 'Pump ON requested' : 'Pump OFF requested', icon: pumpOn ? Icons.water : Icons.water_drop_outlined, warning: pumpOn),
+            _StatusChip(label: !_live || reportedPump is! bool ? 'Relay report unavailable' : reportedPump == true ? 'Relay reported ON' : 'Relay reported OFF', icon: Icons.electrical_services, warning: reportedPump == true),
             _StatusChip(label: stopActive ? 'Emergency stop ACTIVE' : 'Emergency stop clear', icon: Icons.emergency, warning: stopActive),
             _StatusChip(label: '${_live ? 'Moisture' : 'Last moisture'}: $moistureText', icon: Icons.grass_outlined),
           ],
@@ -275,7 +277,7 @@ class _IoTDeviceControlsState extends ConsumerState<IoTDeviceControls> {
         if (_acting) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
         const SizedBox(height: 4),
         Text(
-          'Control requests are safety-gated by the backend. A pump ON request may be blocked by active safety rules.',
+          'Control requests are safety-gated by the backend. The relay report is the ESP32 output state, not proof of water flow.',
           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
       ],

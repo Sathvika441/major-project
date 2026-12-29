@@ -37,9 +37,9 @@ class IrrigationServiceTests(unittest.TestCase):
 
     def test_automatic_hysteresis_stops_above_stop_threshold(self):
         self.reading(24.0)
-        held = self.reading(40.0)
+        held = self.reading(50.0)
         self.assertTrue(held["command"]["pump_on"])
-        stopped = self.reading(46.0)
+        stopped = self.reading(60.0)
         self.assertFalse(stopped["command"]["pump_on"])
 
     def test_invalid_sensor_reading_blocks_pump(self):

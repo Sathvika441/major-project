@@ -1,20 +1,41 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/device/device_model.dart';
+import '../../../models/weather/weather_model.dart';
+import '../../../services/backend/backend_api.dart';
 import '../../../repositories/device/device_repository.dart';
 import '../widgets/iot_device_controls.dart';
 import '../../../widgets/app_navigation_scaffold.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../farm/screens/farm_management_screen.dart';
 
-final devicesProvider = FutureProvider.autoDispose<List<DeviceModel>>((
+final devicesProvider = StreamProvider.autoDispose<List<DeviceModel>>((
   ref,
-) async {
+) {
   final uid = ref.watch(authControllerProvider).user?.uid;
-  if (uid == null) return [];
-  return ref.watch(deviceRepositoryProvider).getDevices(uid);
+  if (uid == null) return Stream.value(<DeviceModel>[]);
+  return ref.watch(deviceRepositoryProvider).watchDevices(uid);
+});
+
+// One weather request per registered farm, shared by all its device cards.
+final deviceFarmWeatherProvider = FutureProvider.autoDispose.family<WeatherData?, String>((
+  ref, farmId,
+) async {
+  final api = ref.watch(backendApiProvider);
+  final farms = await ref.watch(farmsProvider.future);
+  final matches = farms.where((farm) => farm.id == farmId && farm.isActive);
+  if (matches.isEmpty) return null;
+  final farm = matches.first;
+  if ([farm.district, farm.taluk, farm.village, farm.location]
+      .every((value) => value.trim().isEmpty)) return null;
+  // Refresh independently of the ESP32 telemetry stream.
+  final timer = Timer(const Duration(minutes: 15), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return api.getWeather(farm).timeout(const Duration(seconds: 45));
 });
 
 class DeviceManagementScreen extends ConsumerWidget {
@@ -36,7 +57,10 @@ class DeviceManagementScreen extends ConsumerWidget {
       actions: [
         IconButton(
           tooltip: 'Refresh devices',
-          onPressed: () => ref.invalidate(devicesProvider),
+          onPressed: () {
+            ref.invalidate(devicesProvider);
+            ref.invalidate(deviceFarmWeatherProvider);
+          },
           icon: const Icon(Icons.refresh_rounded),
         ),
       ],
@@ -94,7 +118,7 @@ class DeviceManagementScreen extends ConsumerWidget {
                           const SizedBox(width: 10),
                           const Expanded(
                             child: Text(
-                              'Hardware-ready setup: register the sensor ID and assign it to a farm now. A registered device stays “Not connected” until valid telemetry arrives. No live readings are fabricated and this page will not operate a pump without a compatible controller integration.',
+                              'Register the ESP32 device ID and assign it to a farm. Soil moisture comes from the ESP32; temperature, humidity and rain come from the registered farm’s weather API. Pump requests are processed by the backend and remain subject to safety limits.',
                             ),
                           ),
                         ],
@@ -364,14 +388,16 @@ class _SummaryMetric extends StatelessWidget {
   }
 }
 
-class _DeviceCard extends StatelessWidget {
+class _DeviceCard extends ConsumerWidget {
   final DeviceModel device;
   final String farmName;
 
-  const _DeviceCard({required this.device, required this.farmName});
+  const _DeviceCard({super.key, required this.device, required this.farmName});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final weatherState = ref.watch(deviceFarmWeatherProvider(device.farmId));
+    final weather = weatherState.asData?.value;
     final reading = device.latestReading;
     final connection = device.connectionState;
     final online = connection == DeviceConnectionState.online;
@@ -448,38 +474,48 @@ class _DeviceCard extends StatelessWidget {
               ),
             const SizedBox(height: 10),
             if (reading == null)
-              _NoReading()
-            else
-              Wrap(
+              _NoReading(),
+            Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   _ReadingPill(
                     icon: Icons.water_drop_outlined,
                     label: 'Soil',
-                    value: reading.soilMoisture,
+                    value: reading?.soilMoisture,
                     unit: '%',
                   ),
                   _ReadingPill(
                     icon: Icons.thermostat_outlined,
                     label: 'Temp',
-                    value: reading.temperature,
+                    value: weather?.temperature,
                     unit: '°C',
                   ),
                   _ReadingPill(
                     icon: Icons.opacity_outlined,
                     label: 'Humidity',
-                    value: reading.humidity,
+                    value: weather?.humidity,
                     unit: '%',
                   ),
                   _ReadingPill(
                     icon: Icons.waterfall_chart_outlined,
                     label: 'Rain',
-                    value: reading.rainfall,
+                    value: weather?.rainMm ?? weather?.precipitationMm,
                     unit: 'mm',
                   ),
                 ],
               ),
+            const SizedBox(height: 6),
+            Text(
+              weatherState.isLoading
+                  ? 'Farm weather: loading…'
+                  : weatherState.hasError
+                      ? 'Farm weather unavailable. Refresh to retry.'
+                      : weather == null
+                          ? 'Farm weather unavailable: check farm location.'
+                          : 'Weather: ${weather.source} · ${weather.locationName} · current precipitation',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             const SizedBox(height: 8),
             IoTDeviceControls(deviceId: device.deviceId),
           ],

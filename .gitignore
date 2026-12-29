@@ -40,3 +40,10 @@ android/build/
 venv
 ML model/dataset/
 ML model/venv/
+
+
+**/secrets.h
+
+# Local test coverage artifacts
+**/.coverage
+**/coverage/

@@ -50,7 +50,7 @@ class IrrigationService:
                     # actual crop, soil, sensor, root zone and installation.
                     "crop": "arecanut",
                     "start_moisture_percent": 30.0,
-                    "stop_moisture_percent": 45.0,
+                    "stop_moisture_percent": 60.0,
                     "minimum_interval_minutes": 30,
                     "maximum_run_seconds": 30,
                     "maximum_reading_age_seconds": 60,

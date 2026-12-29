@@ -1,44 +1,37 @@
-y
 /*
   ArecaSmart ESP32 Irrigation Firmware
   Board: ESP32 DevKit V1 (ESP-WROOM-32)
 
   Backend-driven automatic/manual irrigation, with fail-OFF behavior.
-  Hardware has NOT been physically tested. Replace placeholders and calibrate
-  the sensor before connecting a pump. Verify relay polarity/current rating.
+  Standalone sensor/relay tests reported successful. Network firmware and pump
+  safety still require bench tests. GPIO15 is a strapping pin; verify reset OFF.
+  Use rated 5V relay supply and safe 3.3V input interface.
 */
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <cstring>
+#include "secrets.h"
 
-// ---------- USER CONFIGURATION ----------
-const char* WIFI_SSID     = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-
-// Set this to the computer's current LAN IPv4 address, e.g.:
-// const char* API_BASE_URL = "http://192.168.29.24:8000";
-const char* API_BASE_URL = "http://YOUR_COMPUTER_LAN_IP:8000";
-
-// Must match ARECASMART_IOT_API_TOKEN configured on the backend.
-const char* DEVICE_TOKEN = "REPLACE_WITH_DEVICE_TOKEN";
+// Physical device ID must match the registration in Flutter.
 const char* DEVICE_ID = "ARECA_SENSOR_001";
-const char* FARM_ID = "FARM_001";
+
+// Farm association is resolved by the registered device in Firestore.
 
 const int SOIL_MOISTURE_PIN = 34;  // ESP32 ADC input-only pin
-const int RELAY_PIN = 26;
+const int RELAY_PIN = 15; // Tested prototype pin; ESP32 strapping pin.
 const bool RELAY_ACTIVE_LOW = true; // Verify your actual relay module.
 
-// Calibrate for your specific sensor and soil. These are only placeholders.
-int ADC_DRY_VALUE = 3000;
-int ADC_WET_VALUE = 1400;
+// Prototype calibration measured in dry and wet soil; dry ADC is saturated.
+int ADC_DRY_VALUE = 4095;
+int ADC_WET_VALUE = 1662;
 
 // Timing
 const unsigned long SENSOR_INTERVAL_MS = 5000;
-const unsigned long UPLOAD_INTERVAL_MS = 30000;
-const unsigned long COMMAND_POLL_INTERVAL_MS = 5000;
-const unsigned long MAX_COMMAND_AGE_MS = 15000;
+const unsigned long UPLOAD_INTERVAL_MS = 5000;
+const unsigned long COMMAND_POLL_INTERVAL_MS = 2000;
+const unsigned long MAX_COMMAND_AGE_MS = 10000;
 const unsigned long MAX_PUMP_RUN_MS = 30000; // Independent local safety cap.
 
 const char* READINGS_PATH = "/api/v1/sensors/readings";
@@ -103,7 +96,7 @@ bool addCommonHeaders(HTTPClient& http) {
 }
 
 void applyControlLogic() {
-  // Independent local cap remains active even if the backend is delayed.
+  // Software runtime cap checked between bounded network requests.
   if (pumpIsOn && millis() - pumpStartedMs >= MAX_PUMP_RUN_MS) {
     Serial.println("Local maximum runtime reached; forcing pump OFF.");
     localRuntimeLockout = true;
@@ -115,7 +108,8 @@ void applyControlLogic() {
       (millis() - lastSuccessfulCommandMs > MAX_COMMAND_AGE_MS);
 
   // Never use a local fallback to start watering when backend or network is down.
-  if (WiFi.status() != WL_CONNECTED || commandIsStale || backendEmergencyStop) {
+  if (WiFi.status() != WL_CONNECTED || commandIsStale || backendEmergencyStop ||
+      latestRawMoisture < 100 || latestMoisturePercent < 0) {
     if (commandIsStale) backendPumpTarget = false;
     setPump(false);
     return;
@@ -139,7 +133,8 @@ void uploadReadings() {
   }
 
   HTTPClient http;
-  http.setTimeout(5000);
+  http.setConnectTimeout(1500);
+  http.setTimeout(1500);
   const String url = String(API_BASE_URL) + READINGS_PATH;
   if (!http.begin(url)) {
     Serial.println("Could not start readings HTTP request.");
@@ -149,12 +144,11 @@ void uploadReadings() {
   addCommonHeaders(http);
   JsonDocument doc;
   doc["device_id"] = DEVICE_ID;
-  doc["farm_id"] = FARM_ID;
   doc["soil_moisture_raw"] = latestRawMoisture;
   doc["soil_moisture_percent"] = latestMoisturePercent;
   doc["pump_on"] = pumpIsOn;
   doc["control_mode"] = (controlMode == MODE_AUTO) ? "auto" : "manual";
-  doc["sensor_valid"] = latestMoisturePercent >= 0;
+  doc["sensor_valid"] = latestMoisturePercent >= 0 && latestRawMoisture >= 100;
   doc["timestamp_ms"] = millis();
 
   String payload;
@@ -170,7 +164,8 @@ void pollBackendCommand() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   HTTPClient http;
-  http.setTimeout(5000);
+  http.setConnectTimeout(1500);
+  http.setTimeout(1500);
   const String url = String(API_BASE_URL) + "/api/v1/devices/" +
                      DEVICE_ID + "/command";
   if (!http.begin(url)) return;
@@ -186,7 +181,7 @@ void pollBackendCommand() {
     JsonDocument doc;
     const DeserializationError error = deserializeJson(doc, response);
 
-    if (!error) {
+    if (!error && doc["pump_on"].is<bool>() && doc["emergency_stop"].is<bool>()) {
       const char* mode = doc["mode"] | "auto";
       controlMode = (strcmp(mode, "manual") == 0) ? MODE_MANUAL : MODE_AUTO;
       backendPumpTarget = doc["pump_on"] | false;
@@ -242,16 +237,16 @@ void setup() {
   Serial.begin(115200);
 
   // Initialize relay OFF as early as possible.
-  pinMode(RELAY_PIN, OUTPUT);
   const int offLevel = RELAY_ACTIVE_LOW ? HIGH : LOW;
   digitalWrite(RELAY_PIN, offLevel);
+  pinMode(RELAY_PIN, OUTPUT);
   pumpIsOn = false;
 
   analogReadResolution(12);
   pinMode(SOIL_MOISTURE_PIN, INPUT);
 
   Serial.println("\nArecaSmart ESP32 irrigation firmware starting.");
-  Serial.println("Firmware prepared but not physically tested.");
+  Serial.println("Network integration requires supervised bench testing.");
   connectWiFi();
   readSensor();
 
@@ -269,15 +264,20 @@ void loop() {
     readSensor();
   }
 
-  if (now - lastCommandPollMs >= COMMAND_POLL_INTERVAL_MS) {
-    lastCommandPollMs = now;
-    if (WiFi.status() != WL_CONNECTED) connectWiFi();
-    pollBackendCommand();
+  applyControlLogic();
+  if (WiFi.status() != WL_CONNECTED &&
+      now - lastCommandPollMs >= COMMAND_POLL_INTERVAL_MS) {
+    connectWiFi();
   }
-
   if (now - lastUploadMs >= UPLOAD_INTERVAL_MS) {
     lastUploadMs = now;
     uploadReadings();
+    applyControlLogic();
+  }
+  if (now - lastCommandPollMs >= COMMAND_POLL_INTERVAL_MS) {
+    lastCommandPollMs = now;
+    pollBackendCommand();
+    applyControlLogic();
   }
 
   // Evaluate safety every loop iteration, not just on scheduled network events.
