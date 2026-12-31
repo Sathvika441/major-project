@@ -62,7 +62,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     final themeMode = ref.watch(themeModeProvider);
     final scheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, result) { if (!didPop && !context.canPop()) context.go('/'); },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('Create account'),
         actions: [
@@ -270,6 +273,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
