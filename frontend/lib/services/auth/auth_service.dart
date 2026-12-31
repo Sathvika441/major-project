@@ -145,12 +145,6 @@ class FirebaseAuthService implements AuthService {
 
   @override
   Future<UserModel> signInWithGoogle() async {
-    if (!kIsWeb) {
-      throw UnsupportedError(
-        'Google sign-in is currently configured for the web build. '
-        'Native Google sign-in requires the platform Google Sign-In configuration.',
-      );
-    }
 
     AppLogger.info('Starting Google sign-in popup', tag: 'AuthService');
     final provider = GoogleAuthProvider();
@@ -158,7 +152,9 @@ class FirebaseAuthService implements AuthService {
     provider.setCustomParameters({'prompt': 'select_account'});
 
     try {
-      final credential = await _auth.signInWithPopup(provider);
+      final credential = kIsWeb
+          ? await _auth.signInWithPopup(provider)
+          : await _auth.signInWithProvider(provider);
       final user = credential.user;
       if (user == null) {
         throw StateError('Google sign-in completed without a Firebase user.');
