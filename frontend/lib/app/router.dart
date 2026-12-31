@@ -21,11 +21,12 @@ import '../features/profile/screens/profile_edit_screen.dart';
 import '../models/farm/farm_profile_model.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authControllerProvider);
+  final refresh = ChangeNotifier();
+  ref.listen(authControllerProvider, (_, __) => refresh.notifyListeners());
   final storage = ref.watch(localStorageServiceProvider);
 
   bool legacyFarmDetailsMissing() {
-    final user = authState.user;
+    final user = ref.read(authControllerProvider).user;
     if (user == null || !storage.hasCompletedOnboarding()) return false;
     final raw = storage.raw.getString('phase25_profile_${user.uid}');
     if (raw == null || raw.isEmpty) return true;
@@ -39,7 +40,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     }
   }
 
-  return GoRouter(
+  final router = GoRouter(
+    refreshListenable: refresh,
     initialLocation: '/splash',
     routes: [
       GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
@@ -100,6 +102,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
     redirect: (context, state) {
+      final authState = ref.read(authControllerProvider);
       final location = state.matchedLocation;
       final isSplash = location == '/splash';
       final isAuthRoute =
@@ -115,7 +118,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       if (authState.status == AuthStatus.initial ||
           authState.status == AuthStatus.loading) {
-        return isSplash ? null : '/splash';
+        return null;
       }
 
       if (authState.status == AuthStatus.unauthenticated ||
@@ -176,4 +179,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
   );
+  ref.onDispose(() { router.dispose(); refresh.dispose(); });
+  return router;
 });
