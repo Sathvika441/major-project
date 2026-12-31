@@ -20,9 +20,13 @@ import '../features/farm/screens/farm_management_screen.dart';
 import '../features/profile/screens/profile_edit_screen.dart';
 import '../models/farm/farm_profile_model.dart';
 
+class _RouterRefresh extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
-  final refresh = ChangeNotifier();
-  ref.listen(authControllerProvider, (_, __) => refresh.notifyListeners());
+  final refresh = _RouterRefresh();
+  ref.listen(authControllerProvider, (_, _) => refresh.refresh());
   final storage = ref.watch(localStorageServiceProvider);
 
   bool legacyFarmDetailsMissing() {
@@ -179,6 +183,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
   );
-  ref.onDispose(() { router.dispose(); refresh.dispose(); });
+  ref.onDispose(() {
+    router.dispose();
+    refresh.dispose();
+  });
   return router;
 });
