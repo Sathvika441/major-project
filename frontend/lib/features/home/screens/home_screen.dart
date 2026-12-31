@@ -166,13 +166,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Check your arecanut leaves',
+                              'Arecanut Health Assessment',
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w800),
                             ),
                             const SizedBox(height: 4),
                             const Text(
-                              'Upload a clear leaf photo to get an AI-assisted disease prediction and confidence score.',
+                              'Capture or upload an image to assess arecanut health, detect diseases and receive suitable management recommendations.',
                             ),
                           ],
                         ),
@@ -763,7 +763,7 @@ class _DiseaseDetectionDialogState
           );
 
     return AlertDialog(
-      title: const Text('Arecanut disease assessment'),
+      title: const Text('Arecanut Health Assessment'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -830,7 +830,7 @@ class _DiseaseDetectionDialogState
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'We could not identify the disease confidently. Please upload a suitable image and try again. Use a clear, close-up photo of a single arecanut leaf, in good lighting, with the affected area visible and the leaf in focus.',
+                        'We could not identify the disease confidently. Upload a clear, close-up image of the affected area in good lighting and try again.',
                         style: TextStyle(color: scheme.onErrorContainer),
                       ),
                       const SizedBox(height: 10),
