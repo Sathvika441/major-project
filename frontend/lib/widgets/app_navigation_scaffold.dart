@@ -121,7 +121,12 @@ class AppNavigationScaffold extends ConsumerWidget {
           );
         }
 
-        return Scaffold(
+        return PopScope(
+          canPop: selectedIndex == 0 || context.canPop(),
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop && selectedIndex != 0 && !context.canPop()) context.go('/');
+          },
+          child: Scaffold(
           appBar: AppBar(
             leading: showBackButton
                 ? IconButton(
@@ -131,6 +136,8 @@ class AppNavigationScaffold extends ConsumerWidget {
                         Navigator.of(context).pop();
                       } else if (context.canPop()) {
                         context.pop();
+                      } else {
+                        context.go('/');
                       }
                     },
                     icon: const Icon(Icons.arrow_back_rounded),
@@ -175,6 +182,7 @@ class AppNavigationScaffold extends ConsumerWidget {
                     ref.read(themeModeProvider.notifier).toggle();
                     return;
                   }
+                  if (value == 'sign_in') { context.push('/login'); return; }
                   if (value != 'sign_out' || signedInUser == null) return;
                   final shouldSignOut = await showDialog<bool>(
                     context: context,
@@ -218,6 +226,8 @@ class AppNavigationScaffold extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  if (signedInUser == null && showGuestActions)
+                    const PopupMenuItem(value: 'sign_in', child: Text('Sign in')),
                   if (signedInUser != null)
                     const PopupMenuItem<String>(
                       value: 'sign_out',
@@ -249,6 +259,7 @@ class AppNavigationScaffold extends ConsumerWidget {
                 .toList(),
           ),
           floatingActionButton: floatingActionButton,
+          ),
         );
       },
     );
