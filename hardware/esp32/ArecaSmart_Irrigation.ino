@@ -14,9 +14,9 @@
 #include <cstring>
 #include "secrets.h"
 
-// Opt-in relay-only bench testing. Physically disconnect pump power first.
+// Exhibition branch defaults to relay-only bench testing. Disconnect motor power.
 #ifndef ARECA_BENCH_TEST_MODE
-#define ARECA_BENCH_TEST_MODE 0
+#define ARECA_BENCH_TEST_MODE 1
 #endif
 
 // Physical device ID must match the registration in Flutter.
