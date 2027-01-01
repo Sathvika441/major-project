@@ -33,7 +33,8 @@ class IrrigationService:
     HISTORY_LIMIT = 500
     EVENT_LIMIT = 200
 
-    def __init__(self) -> None:
+    def __init__(self, *, bench_test_mode: bool = False) -> None:
+        self._bench_test_mode = bench_test_mode
         self._lock = RLock()
         self._devices: dict[str, dict[str, Any]] = {}
 
@@ -52,7 +53,7 @@ class IrrigationService:
                     "start_moisture_percent": 30.0,
                     "stop_moisture_percent": 60.0,
                     "minimum_interval_minutes": 0,
-                    "maximum_run_seconds": 30,
+                    "maximum_run_seconds": 0 if self._bench_test_mode else 30,
                     "maximum_reading_age_seconds": 60,
                     "automatic_enabled": True,
                 },
@@ -164,6 +165,9 @@ class IrrigationService:
             if candidate["stop_moisture_percent"] <= candidate["start_moisture_percent"]:
                 raise ValueError("stop_moisture_percent must be greater than start_moisture_percent.")
             device["settings"].update(settings)
+            if self._bench_test_mode:
+                device["settings"]["minimum_interval_minutes"] = 0
+                device["settings"]["maximum_run_seconds"] = 0
             self._event(device, "settings_updated", "Irrigation safety settings updated.")
             self._evaluate(device)
             return self._public_status(device)
@@ -206,6 +210,11 @@ class IrrigationService:
             should_run, reason = False, "Pump blocked: sensor reading is stale."
         elif (latest["observed_at"] - now).total_seconds() > 60:
             should_run, reason = False, "Pump blocked: sensor timestamp is in the future."
+        elif latest.get("soil_moisture_percent") is None:
+            should_run, reason = False, "Pump blocked: soil-moisture value is missing."
+        elif command["mode"] == "manual" and latest["soil_moisture_percent"] >= min(60.0, settings["stop_moisture_percent"]):
+            device["manual_pump_request"] = False
+            should_run, reason = False, "Pump blocked: soil moisture has reached the safety stop threshold."
         elif command["mode"] == "manual":
             should_run = bool(device["manual_pump_request"])
             reason = "Manual pump control." if should_run else "Pump switched OFF by manual control."
@@ -231,7 +240,7 @@ class IrrigationService:
                 should_run, reason = False, "Soil moisture is above the automatic start threshold."
 
         started_at = device["pump_started_at"]
-        if should_run and previous_pump_on and started_at is not None:
+        if not self._bench_test_mode and should_run and previous_pump_on and started_at is not None:
             elapsed = (now - started_at).total_seconds()
             if elapsed >= settings["maximum_run_seconds"]:
                 should_run = False
@@ -266,4 +275,5 @@ class IrrigationService:
             "settings": deepcopy(device["settings"]),
             "recent_events": deepcopy(list(device["events"])[-20:]),
             "storage": "in_memory",
+            "bench_test_mode": self._bench_test_mode,
         }

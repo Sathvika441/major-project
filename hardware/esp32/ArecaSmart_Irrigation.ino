@@ -14,6 +14,11 @@
 #include <cstring>
 #include "secrets.h"
 
+// Opt-in relay-only bench testing. Physically disconnect pump power first.
+#ifndef ARECA_BENCH_TEST_MODE
+#define ARECA_BENCH_TEST_MODE 0
+#endif
+
 // Physical device ID must match the registration in Flutter.
 const char* DEVICE_ID = "ARECA_SENSOR_001";
 
@@ -26,6 +31,7 @@ const bool RELAY_ACTIVE_LOW = true; // Verify your actual relay module.
 // Prototype calibration measured in dry and wet soil; dry ADC is saturated.
 int ADC_DRY_VALUE = 4095;
 int ADC_WET_VALUE = 1662;
+const int MAX_SAFE_MOISTURE_PERCENT = 60;
 
 // Timing
 const unsigned long SENSOR_INTERVAL_MS = 5000;
@@ -54,15 +60,14 @@ int latestRawMoisture = 0;
 int latestMoisturePercent = -1;
 
 void setPump(bool turnOn) {
-  if (turnOn == pumpIsOn) return;
-
+  const bool previousState = pumpIsOn;
   pumpIsOn = turnOn;
-  if (pumpIsOn) pumpStartedMs = millis();
+  if (pumpIsOn && !previousState) pumpStartedMs = millis();
 
   const int onLevel = RELAY_ACTIVE_LOW ? LOW : HIGH;
   const int offLevel = RELAY_ACTIVE_LOW ? HIGH : LOW;
   digitalWrite(RELAY_PIN, pumpIsOn ? onLevel : offLevel);
-  Serial.printf("Pump: %s\n", pumpIsOn ? "ON" : "OFF");
+  if (previousState != pumpIsOn) Serial.printf("Pump: %s\n", pumpIsOn ? "ON" : "OFF");
 }
 
 int readMoisturePercent(int rawValue) {
@@ -84,6 +89,7 @@ void readSensor() {
   latestMoisturePercent = readMoisturePercent(latestRawMoisture);
   Serial.printf("Soil ADC: %d | Estimated moisture: %d%%\n",
                 latestRawMoisture, latestMoisturePercent);
+  Serial.printf("Pump state: %s | GPIO15 state: %d\n", pumpIsOn ? "ON" : "OFF", digitalRead(RELAY_PIN));
 }
 
 bool addCommonHeaders(HTTPClient& http) {
@@ -97,7 +103,7 @@ bool addCommonHeaders(HTTPClient& http) {
 
 void applyControlLogic() {
   // Software runtime cap checked between bounded network requests.
-  if (pumpIsOn && millis() - pumpStartedMs >= MAX_PUMP_RUN_MS) {
+  if (!ARECA_BENCH_TEST_MODE && pumpIsOn && millis() - pumpStartedMs >= MAX_PUMP_RUN_MS) {
     Serial.println("Local maximum runtime reached; forcing pump OFF.");
     localRuntimeLockout = true;
     setPump(false);
@@ -109,8 +115,13 @@ void applyControlLogic() {
 
   // Never use a local fallback to start watering when backend or network is down.
   if (WiFi.status() != WL_CONNECTED || commandIsStale || backendEmergencyStop ||
-      latestRawMoisture < 100 || latestMoisturePercent < 0) {
-    if (commandIsStale) backendPumpTarget = false;
+      latestRawMoisture < 100 || latestMoisturePercent < 0 || latestMoisturePercent > 100) {
+    setPump(false);
+    return;
+  }
+
+  // Enforce a wet-soil cutoff in both modes even during a bench test.
+  if (latestMoisturePercent >= MAX_SAFE_MOISTURE_PERCENT) {
     setPump(false);
     return;
   }
@@ -161,14 +172,22 @@ void uploadReadings() {
 }
 
 void pollBackendCommand() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    haveFreshBackendCommand = false;
+    setPump(false);
+    return;
+  }
 
   HTTPClient http;
   http.setConnectTimeout(1500);
   http.setTimeout(1500);
   const String url = String(API_BASE_URL) + "/api/v1/devices/" +
                      DEVICE_ID + "/command";
-  if (!http.begin(url)) return;
+  if (!http.begin(url)) {
+    haveFreshBackendCommand = false;
+    setPump(false);
+    return;
+  }
 
   if (strlen(DEVICE_TOKEN) > 0 &&
       strcmp(DEVICE_TOKEN, "REPLACE_WITH_DEVICE_TOKEN") != 0) {
@@ -188,17 +207,24 @@ void pollBackendCommand() {
       backendEmergencyStop = doc["emergency_stop"] | false;
       lastSuccessfulCommandMs = millis();
       haveFreshBackendCommand = true;
+      if (!backendPumpTarget) localRuntimeLockout = false;
 
       Serial.printf("Backend mode: %s | pump target: %s | emergency stop: %s\n",
                     mode, backendPumpTarget ? "ON" : "OFF",
                     backendEmergencyStop ? "ACTIVE" : "clear");
     } else {
-      Serial.println("Could not parse command JSON; previous command will expire.");
+      haveFreshBackendCommand = false;
+      setPump(false);
+      Serial.println("Could not parse command JSON; pump OFF.");
     }
   } else if (statusCode > 0) {
-    Serial.printf("Command poll HTTP status: %d; previous command will expire.\n",
+    haveFreshBackendCommand = false;
+    setPump(false);
+    Serial.printf("Command poll HTTP status: %d; pump OFF.\n",
                   statusCode);
   } else {
+    haveFreshBackendCommand = false;
+    setPump(false);
     Serial.printf("Command poll error: %s\n",
                   http.errorToString(statusCode).c_str());
   }
@@ -241,6 +267,8 @@ void setup() {
   digitalWrite(RELAY_PIN, offLevel);
   pinMode(RELAY_PIN, OUTPUT);
   pumpIsOn = false;
+  setPump(false);
+  if (ARECA_BENCH_TEST_MODE) Serial.println("BENCH TEST: runtime timer disabled; disconnect pump power.");
 
   analogReadResolution(12);
   pinMode(SOIL_MOISTURE_PIN, INPUT);

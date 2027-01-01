@@ -18,7 +18,9 @@ from .weather_service import OpenMeteoWeatherService, WeatherServiceError
 
 logger = logging.getLogger(__name__)
 weather_service = OpenMeteoWeatherService()
-irrigation_service = IrrigationService()
+irrigation_service = IrrigationService(
+    bench_test_mode=os.getenv("ARECASMART_BENCH_TEST_MODE", "").strip() == "1"
+)
 app = FastAPI(title="Major Project Backend", version="2.2.0")
 app.add_middleware(
     CORSMiddleware,
