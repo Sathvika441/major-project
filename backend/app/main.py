@@ -86,7 +86,7 @@ class IrrigationSettingsIn(BaseModel):
 
     start_moisture_percent: float = Field(default=30, ge=5, le=70)
     stop_moisture_percent: float = Field(default=60, ge=10, le=90)
-    minimum_interval_minutes: int = Field(default=30, ge=0, le=1440)
+    minimum_interval_minutes: int = Field(default=0, ge=0, le=1440)
     maximum_run_seconds: int = Field(default=30, ge=5, le=300)
     maximum_reading_age_seconds: int = Field(default=60, ge=5, le=300)
     automatic_enabled: bool = True

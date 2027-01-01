@@ -51,7 +51,7 @@ class IrrigationService:
                     "crop": "arecanut",
                     "start_moisture_percent": 30.0,
                     "stop_moisture_percent": 60.0,
-                    "minimum_interval_minutes": 30,
+                    "minimum_interval_minutes": 0,
                     "maximum_run_seconds": 30,
                     "maximum_reading_age_seconds": 60,
                     "automatic_enabled": True,
@@ -69,6 +69,7 @@ class IrrigationService:
                 "emergency_stop_cleared_at": None,
                 "pump_started_at": None,
                 "last_run_completed_at": None,
+                "auto_runtime_lockout": False,
             }
         return self._devices[device_id]
 
@@ -119,6 +120,8 @@ class IrrigationService:
                 self._event(device, "mode_changed", f"Irrigation mode set to {mode}.")
                 # A mode change must not accidentally preserve an earlier manual ON.
                 device["manual_pump_request"] = False
+                # Deliberate mode change allows an operator to rearm a timed-out cycle.
+                device["auto_runtime_lockout"] = False
             if command["mode"] == "manual" and pump_on is not None:
                 device["manual_pump_request"] = pump_on
                 self._event(
@@ -210,6 +213,11 @@ class IrrigationService:
             moisture = latest.get("soil_moisture_percent")
             if moisture is None:
                 should_run, reason = False, "Pump blocked: soil-moisture value is missing."
+            elif moisture >= settings["stop_moisture_percent"]:
+                device["auto_runtime_lockout"] = False
+                should_run, reason = False, "Soil moisture has reached the automatic stop threshold."
+            elif device["auto_runtime_lockout"]:
+                should_run, reason = False, "Pump blocked: maximum runtime reached. Switch to manual OFF then automatic mode to rearm, or wait for soil to reach the stop threshold."
             elif previous_pump_on and moisture < settings["stop_moisture_percent"]:
                 should_run, reason = True, "Automatic irrigation continues until the stop-moisture threshold is reached."
             elif moisture <= settings["start_moisture_percent"]:
@@ -229,6 +237,8 @@ class IrrigationService:
                 should_run = False
                 # A timed-out manual request must not re-energize on the next poll.
                 device["manual_pump_request"] = False
+                if command["mode"] == "auto":
+                    device["auto_runtime_lockout"] = True
                 reason = "Pump stopped by maximum continuous-run safety limit."
 
         if should_run and not previous_pump_on:
