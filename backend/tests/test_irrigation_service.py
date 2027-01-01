@@ -42,6 +42,58 @@ class IrrigationServiceTests(unittest.TestCase):
         stopped = self.reading(60.0)
         self.assertFalse(stopped["command"]["pump_on"])
 
+    def test_default_has_no_cooldown_after_moisture_stop(self):
+        first = self.reading(20.0)
+        self.assertEqual(first["settings"]["minimum_interval_minutes"], 0)
+        self.assertTrue(first["command"]["pump_on"])
+        self.assertFalse(self.reading(60.0)["command"]["pump_on"])
+        self.assertTrue(self.reading(20.0)["command"]["pump_on"])
+
+    def test_auto_runtime_limit_does_not_restart_on_next_poll(self):
+        self.reading(20.0)
+        with self.service._lock:
+            self.service._devices[self.device_id]["pump_started_at"] = utc_now() - timedelta(seconds=31)
+        self.assertFalse(self.service.get_command(self.device_id)["pump_on"])
+        self.assertFalse(self.service.get_command(self.device_id)["pump_on"])
+        self.assertFalse(self.reading(20.0)["command"]["pump_on"])
+        self.assertFalse(self.reading(60.0)["command"]["pump_on"])
+        self.assertTrue(self.reading(20.0)["command"]["pump_on"])
+
+    def test_operator_can_rearm_auto_after_timeout(self):
+        self.reading(20.0)
+        with self.service._lock:
+            self.service._devices[self.device_id]["pump_started_at"] = utc_now() - timedelta(seconds=31)
+        self.assertFalse(self.service.get_command(self.device_id)["pump_on"])
+        self.assertFalse(self.service.set_control(self.device_id, mode="manual", pump_on=False)["command"]["pump_on"])
+        self.assertTrue(self.service.set_control(self.device_id, mode="auto")["command"]["pump_on"])
+
+    def test_bench_mode_ignores_runtime_but_stops_when_wet(self):
+        self.service = IrrigationService(bench_test_mode=True)
+        result = self.reading(20.0)
+        self.assertEqual(result["settings"]["maximum_run_seconds"], 0)
+        self.assertEqual(result["settings"]["minimum_interval_minutes"], 0)
+        self.assertTrue(result["command"]["pump_on"])
+        with self.service._lock:
+            self.service._devices[self.device_id]["pump_started_at"] = utc_now() - timedelta(seconds=120)
+        self.assertTrue(self.service.get_command(self.device_id)["pump_on"])
+        self.assertFalse(self.reading(60.0)["command"]["pump_on"])
+        self.assertTrue(self.reading(20.0)["command"]["pump_on"])
+        self.assertFalse(self.service.set_emergency_stop(self.device_id, True)["command"]["pump_on"])
+
+    def test_bench_mode_manual_stops_when_wet(self):
+        self.service = IrrigationService(bench_test_mode=True)
+        self.reading(20.0)
+        self.assertTrue(self.service.set_control(self.device_id, mode="manual", pump_on=True)["command"]["pump_on"])
+        with self.service._lock:
+            self.service._devices[self.device_id]["pump_started_at"] = utc_now() - timedelta(seconds=120)
+        self.assertTrue(self.service.get_command(self.device_id)["pump_on"])
+        self.assertFalse(self.reading(60.0)["command"]["pump_on"])
+        self.assertFalse(self.reading(20.0)["command"]["pump_on"])
+
+    def test_bench_mode_preserves_stale_sensor_gate(self):
+        self.service = IrrigationService(bench_test_mode=True)
+        self.assertFalse(self.reading(20.0, observed_at=utc_now() - timedelta(seconds=120))["command"]["pump_on"])
+
     def test_invalid_sensor_reading_blocks_pump(self):
         self.reading(24.0)
         result = self.reading(20.0, valid=False)
