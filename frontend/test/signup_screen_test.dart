@@ -66,7 +66,7 @@ class _FakeFarmRepository implements FarmRepository {
 }
 
 void main() {
-  testWidgets('registration button creates an account and opens OTP verification', (
+  testWidgets('registration button creates an account and opens farm details', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -79,8 +79,8 @@ void main() {
           builder: (context, state) => const SignupScreen(),
         ),
         GoRoute(
-          path: '/otp-verification',
-          builder: (context, state) => const Text('Verify Phone'),
+          path: '/farm-details',
+          builder: (context, state) => const Text('Farm Details'),
         ),
       ],
     );
@@ -114,6 +114,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Verify Phone'), findsOneWidget);
+    expect(find.text('Farm Details'), findsOneWidget);
+    expect(router.routeInformationProvider.value.uri.path, '/farm-details');
+    expect(storage.isOnboardingRequired(), isTrue);
   });
 }

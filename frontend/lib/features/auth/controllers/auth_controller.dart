@@ -122,7 +122,7 @@ class AuthController extends StateNotifier<AuthState> {
       state = AuthState.error(f.message);
       return false;
     } catch (e) {
-      state = AuthState.error('Failed to register account: $e');
+      state = AuthState.error('Unable to register. Check your connection and try again.');
       return false;
     }
   }
@@ -141,7 +141,7 @@ class AuthController extends StateNotifier<AuthState> {
       state = AuthState.error(f.message);
       return false;
     } catch (e) {
-      state = AuthState.error('Failed to log in: $e');
+      state = AuthState.error('Unable to sign in. Check your email, password and connection.');
       return false;
     }
   }
@@ -170,7 +170,7 @@ class AuthController extends StateNotifier<AuthState> {
       state = AuthState.error(_googleSignInErrorMessage(e));
       return false;
     } catch (e) {
-      state = AuthState.error('Failed to sign in with Google: $e');
+      state = AuthState.error('Unable to sign in with Google. Try email sign-in or retry.');
       return false;
     }
   }

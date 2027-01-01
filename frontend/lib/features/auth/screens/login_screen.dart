@@ -65,7 +65,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final scheme = Theme.of(context).colorScheme;
     final prompt = GoRouterState.of(context).uri.queryParameters['prompt'];
 
-    return Scaffold(
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, result) { if (!didPop && !context.canPop()) context.go('/'); },
+      child: Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -138,6 +141,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             );
           },
         ),
+      ),
       ),
     );
   }

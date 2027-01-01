@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/karnataka_locations.dart';
@@ -23,7 +22,8 @@ class ProfileEditScreen extends ConsumerStatefulWidget {
 
 class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   String _state = KarnatakaLocations.state;
-  final _formKey = GlobalKey<FormState>();
+  bool _editingPersonal = false;
+  bool _editingLocation = false;
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _village;
@@ -124,86 +124,85 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
   List<VillageEntry> get _villages =>
       ref.read(locationMasterServiceProvider).villagesFor(_taluk);
 
-  bool get _hasUnsavedChanges {
-    return _name.text.trim() != _initialName ||
-        _phone.text.trim() != _initialPhone ||
-        _district != _initialDistrict ||
-        _taluk != _initialTaluk ||
-        _village.text.trim() != _initialVillage ||
-        _villageCode != _initialVillageCode ||
-        _language != _initialLanguage ||
-        _notifications != _initialNotifications;
-  }
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _save(String section) async {
+    if (_saving) return;
     final user = ref.read(authControllerProvider).user;
     if (user == null) return;
-    if (_villageCode.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a village from the master list.'),
-        ),
-      );
+    final error = section == 'personal'
+        ? AuthValidators.validateName(_name.text)
+        : section == 'location' && _villageCode.isEmpty
+            ? 'Please select a village from the master list.' : null;
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-
-    final original = await ref.read(profileRepositoryProvider).load(user.uid);
-    final newPhone = _phone.text.trim();
-    if (!mounted) return;
-
     setState(() => _saving = true);
-    final profile = FarmProfileModel(
-      userId: user.uid,
-      name: _name.text.trim(),
-      phone: newPhone,
-      location: KarnatakaLocations.formatLocation(
-        state: KarnatakaLocations.state,
-        district: _district,
-        taluk: _taluk,
-        village: _village.text.trim(),
-      ),
-      state: KarnatakaLocations.state,
-      district: _district,
-      taluk: _taluk,
-      village: _village.text.trim(),
-      villageCode: _villageCode,
-      language: _language,
-      notificationsEnabled: _notifications,
-      farmName: original?.farmName ?? '',
-      farmSizeAcres: original?.farmSizeAcres ?? 0,
-      waterSource: original?.waterSource ?? '',
-      irrigationMethod: original?.irrigationMethod ?? '',
-      crop: original?.crop ?? 'Arecanut',
-      plantingDate: original?.plantingDate ?? DateTime.now(),
-      landSurveyNumber: original?.landSurveyNumber ?? '',
-    );
-
     try {
-      await ref.read(authControllerProvider.notifier).updateContactPhone(newPhone);
-      await ref.read(profileRepositoryProvider).save(profile);
+      final repository = ref.read(profileRepositoryProvider);
+      final original = await repository.load(user.uid) ?? FarmProfileModel(
+        userId: user.uid, name: _initialName, phone: _initialPhone,
+        location: '', language: _initialLanguage, notificationsEnabled: _initialNotifications,
+        farmName: '', farmSizeAcres: 0, waterSource: '', irrigationMethod: '',
+        crop: 'Arecanut', plantingDate: DateTime.now(),
+      );
+      final profile = section == 'personal'
+          ? original.copyWith(name: _name.text.trim())
+          : section == 'location'
+              ? original.copyWith(
+                  state: KarnatakaLocations.state, district: _district,
+                  taluk: _taluk, village: _village.text.trim(), villageCode: _villageCode,
+                  location: KarnatakaLocations.formatLocation(state: KarnatakaLocations.state,
+                    district: _district, taluk: _taluk, village: _village.text.trim()))
+              : original.copyWith(notificationsEnabled: _notifications);
+      await repository.save(profile);
       if (!mounted) return;
       setState(() {
-        _initialName = _name.text.trim();
-        _initialPhone = newPhone;
-        _initialDistrict = _district;
-        _initialTaluk = _taluk;
-        _initialVillage = _village.text.trim();
-        _initialVillageCode = _villageCode;
-        _initialLanguage = _language;
-        _initialNotifications = _notifications;
+        if (section == 'personal') {
+          _initialName = profile.name;
+          _editingPersonal = false;
+        } else if (section == 'location') {
+          _initialDistrict = profile.district;
+          _initialTaluk = profile.taluk;
+          _initialVillage = profile.village;
+          _initialVillageCode = profile.villageCode;
+          _editingLocation = false;
+        } else {
+          _initialNotifications = profile.notificationsEnabled;
+        }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile saved successfully')),
-      );
-      Navigator.of(context).pop(true);
-    } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Failed to save: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Changes saved')));
+    } catch (_) {
+      if (mounted) {
+        if (section == 'preferences') setState(() => _notifications = _initialNotifications);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to save. Please try again.')));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Widget _sectionActions(bool personal) {
+    final editing = personal ? _editingPersonal : _editingLocation;
+    return Wrap(spacing: 8, children: [
+      if (!editing)
+        OutlinedButton(onPressed: _saving ? null : () => setState(() {
+          if (personal) { _editingPersonal = true; } else { _editingLocation = true; }
+        }), child: Text(personal ? 'Edit personal details' : 'Edit farm location'))
+      else ...[
+        TextButton(onPressed: _saving ? null : () => setState(() {
+          if (personal) {
+            _name.text = _initialName;
+            _editingPersonal = false;
+          } else {
+            _district = _initialDistrict; _taluk = _initialTaluk;
+            _village.text = _initialVillage; _villageCode = _initialVillageCode;
+            _editingLocation = false;
+          }
+        }), child: const Text('Cancel')),
+        FilledButton(onPressed: _saving ? null : () => _save(personal ? 'personal' : 'location'),
+          child: Text(personal ? 'Save personal details' : 'Save farm location')),
+      ],
+    ]);
   }
 
   @override
@@ -218,9 +217,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
       title: 'Profile',
       subtitle: 'Manage your farmer profile and preferences',
       selectedIndex: 4,
-      body: Form(
-        key: _formKey,
-        child: LayoutBuilder(
+      body: LayoutBuilder(
           builder: (context, constraints) {
             final maxWidth = constraints.maxWidth >= 1100 ? 900.0 : 720.0;
             return ListView(
@@ -248,6 +245,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                 const SizedBox(height: 18),
                                 TextFormField(
                                   controller: _name,
+                                  readOnly: !_editingPersonal || _saving,
                                   onChanged: (_) => setState(() {}),
                                   decoration: const InputDecoration(
                                     labelText: 'Full name',
@@ -262,16 +260,9 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                     labelText: 'Phone number',
                                     prefixIcon: Icon(Icons.phone_outlined),
                                   ),
-                                  keyboardType: TextInputType.phone,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'[0-9+\-\s]'),
-                                    ),
-                                  ],
-                                  maxLength: 16,
-                                  onChanged: (_) => setState(() {}),
-                                  validator: AuthValidators.validatePhone,
+                                  readOnly: true,
                                 ),
+                                _sectionActions(true),
                               ],
                             ),
                           ),
@@ -307,6 +298,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                 const SizedBox(height: 14),
                                 DropdownButtonFormField<String>(
                                   isExpanded: true,
+                                  key: ValueKey('district-$_district'),
                                   initialValue: _district.isEmpty
                                       ? null
                                       : _district,
@@ -324,7 +316,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                         ),
                                       )
                                       .toList(),
-                                  onChanged: (value) {
+                                  onChanged: !_editingLocation || _saving ? null : (value) {
                                     if (value == null) return;
                                     final taluks = ref
                                         .read(locationMasterServiceProvider)
@@ -342,6 +334,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                 const SizedBox(height: 14),
                                 DropdownButtonFormField<String>(
                                   isExpanded: true,
+                                  key: ValueKey('taluk-$_district-$_taluk'),
                                   initialValue: _taluk.isEmpty ? null : _taluk,
                                   decoration: const InputDecoration(
                                     labelText: 'Taluk',
@@ -355,7 +348,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                         ),
                                       )
                                       .toList(),
-                                  onChanged: (value) {
+                                  onChanged: !_editingLocation || _saving ? null : (value) {
                                     if (value == null) return;
                                     setState(() {
                                       _taluk = value;
@@ -366,12 +359,14 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 Autocomplete<VillageEntry>(
+                                  key: ValueKey('village-$_district-$_taluk-$_editingLocation'),
                                   initialValue: TextEditingValue(
                                     text: _village.text,
                                   ),
                                   displayStringForOption: (option) =>
                                       option.name,
                                   optionsBuilder: (value) {
+                                    if (!_editingLocation || _saving) return const <VillageEntry>[];
                                     final query = value.text
                                         .trim()
                                         .toLowerCase();
@@ -396,6 +391,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                         onFieldSubmitted,
                                       ) => TextFormField(
                                         controller: controller,
+                                        readOnly: !_editingLocation || _saving,
                                         focusNode: focusNode,
                                         decoration: const InputDecoration(
                                           labelText: 'Village',
@@ -411,6 +407,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                                             setState(() => _villageCode = ''),
                                       ),
                                 ),
+                                _sectionActions(false),
                               ],
                             ),
                           ),
@@ -509,8 +506,10 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                             children: [
                               SwitchListTile.adaptive(
                                 value: _notifications,
-                                onChanged: (value) =>
-                                    setState(() => _notifications = value),
+                                onChanged: _saving ? null : (value) {
+                                  setState(() => _notifications = value);
+                                  _save('preferences');
+                                },
                                 title: const Text(
                                   'Farm notifications',
                                   style: TextStyle(fontWeight: FontWeight.w700),
@@ -546,24 +545,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                             ],
                           ),
                         ),
-                        if (_hasUnsavedChanges) ...[
-                          const SizedBox(height: 18),
-                          FilledButton.icon(
-                            onPressed: _saving ? null : _save,
-                            icon: _saving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.check_rounded),
-                            label: Text(
-                              _saving ? 'Saving profile...' : 'Save changes',
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -572,7 +553,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
             );
           },
         ),
-      ),
     );
   }
 }

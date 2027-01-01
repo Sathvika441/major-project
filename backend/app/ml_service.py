@@ -9,12 +9,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
-try:
-    from tflite_runtime.interpreter import Interpreter
-except ModuleNotFoundError:
-    import tensorflow as tf
-
-    Interpreter = tf.lite.Interpreter
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -31,6 +25,24 @@ class ModelNotLoadedError(RuntimeError):
     """Raised when the trained ML model cannot be loaded."""
 
 
+def _resolve_interpreter():
+    """Import an inference runtime only when ML is actually requested."""
+    try:
+        from tflite_runtime.interpreter import Interpreter
+        return Interpreter
+    except Exception:
+        # Windows normally uses TensorFlow rather than tflite-runtime.
+        try:
+            import tensorflow as tf
+            return tf.lite.Interpreter
+        except Exception as exc:
+            raise ModelNotLoadedError(
+                "TensorFlow Lite runtime unavailable. Install the backend "
+                "requirements in a clean Python environment and verify "
+                "tensorflow.lite.Interpreter on Windows."
+            ) from exc
+
+
 @lru_cache(maxsize=1)
 def load_artifacts():
     """Load the TensorFlow Lite model and class names."""
@@ -45,6 +57,7 @@ def load_artifacts():
             f"Class names file not found at: {CLASS_NAMES_PATH}"
         )
 
+    Interpreter = _resolve_interpreter()
     try:
         interpreter = Interpreter(
             model_path=str(MODEL_PATH),

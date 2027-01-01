@@ -3,7 +3,7 @@ class AuthValidators {
     r"^[a-zA-Z0-9.a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9]+\.[a-zA-Z]+",
   );
 
-  static final RegExp _phoneRegExp = RegExp(r'^\+?[0-9]{7,15}$');
+  static final RegExp _phoneRegExp = RegExp(r'^(?:\+91)?[6-9][0-9]{9}$');
   static final RegExp _surveyNumberRegExp = RegExp(
     r'^[0-9]+(?:/[0-9]+)*[A-Za-z]?$',
   );
@@ -59,7 +59,7 @@ class AuthValidators {
     }
     final trimmed = value.trim().replaceAll(' ', '').replaceAll('-', '');
     if (!_phoneRegExp.hasMatch(trimmed)) {
-      return 'Please enter a valid phone number.';
+      return 'Enter a valid 10-digit Indian mobile number (optional +91).';
     }
     return null;
   }

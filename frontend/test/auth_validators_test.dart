@@ -39,6 +39,10 @@ void main() {
       expect(AuthValidators.validatePhone('abc'), isNotNull);
       expect(AuthValidators.validatePhone('123'), isNotNull);
       expect(AuthValidators.validatePhone('+919876543210'), isNull);
+      expect(AuthValidators.validatePhone('9876543210'), isNull);
+      expect(AuthValidators.validatePhone('5876543210'), isNotNull);
+      expect(AuthValidators.validatePhone('98765432101'), isNotNull);
+      expect(AuthValidators.validatePhone('+919876543210abc'), isNotNull);
     });
 
     test('validateTerms requires true', () {
